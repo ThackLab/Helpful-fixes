@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drawing reader</title>
-<meta name="claude:search" content="A workshop tool for reading fabrication and technical drawings from a photo. Upload or snap a drawing and Claude picks out each part in its own colour, converts imperial dimensions to millimetres right on the drawing, and explains every weld symbol in plain words, noting whether it follows AWS A2.4, ISO 2553 or AS 1101.3. Includes image clean-up, zoom, a units converter and a weld symbol reference chart.">
+<meta name="claude:search" content="A workshop tool for reading fabrication and technical drawings from a photo. Upload or snap a drawing and Claude picks out each part in its own colour, converts imperial dimensions to millimetres right on the drawing, and explains every weld symbol in plain words, noting whether it follows AWS A2.4, ISO 2553 or AS 1101.3. Opens photos and PDFs, rebuilds the views as a clean colour-coded redraw in millimetres with a spinnable 3D block sketch, and includes image clean-up, a units converter and a weld symbol reference chart.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -55,6 +55,21 @@ main .wrap{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap
 .bx.dim span{background:#111;color:#fff;border:calc(1.5px / var(--s)) solid var(--c)}
 .hide-p .bx.part,.hide-d .bx.dim,.hide-w .bx.weld{display:none}
 .flat .bx.part{background:transparent}
+.modes{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.modes select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px}
+#rdv{display:flex;flex-direction:column;gap:16px}
+.vw{border:1px solid var(--line);border-radius:10px;background:#fff;color:#16181a;overflow:hidden}
+.vw header{background:none;color:inherit;padding:12px 14px 0}
+.vw h3{font-size:22px}.vw header p{color:#5b6168;margin:2px 0 0;font-size:14px}
+.vw .sv{overflow:auto;padding:6px}
+.vw svg{display:block;margin:0 auto}
+.lg{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 14px 12px;font-size:14px;border-top:1px solid #e3e5e7}
+.lg span{display:inline-flex;gap:6px;align-items:center}
+.lg i{width:14px;height:14px;border-radius:3px;background:var(--c);display:inline-block;flex:none}
+.rdempty{padding:30px 20px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
+.asm{font-size:14px;color:var(--mute);margin:4px 0 0;padding-left:18px}
+#isow{height:min(68vh,640px);background:#fff;border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:grab}
+#iso{width:100%;height:100%;display:block}
 .zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;z-index:5}
 .zoom button{width:44px;padding:0;background:var(--bg)}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mute)}
@@ -133,13 +148,17 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:14px}
   </div>
   <div class="act">
     <span class="file"><button class="pri" tabindex="-1">Take photo</button><input id="cam" type="file" accept="image/*" capture="environment" aria-label="Take photo of drawing"></span>
-    <span class="file"><button tabindex="-1">Choose file</button><input id="pick" type="file" accept="image/*" aria-label="Choose drawing image"></span>
+    <span class="file"><button tabindex="-1">Photo or PDF</button><input id="pick" type="file" accept="image/*,application/pdf,.pdf" aria-label="Choose drawing image or PDF"></span>
   </div>
 </div></header>
 
 <main><div class="wrap">
-  <div>
-    <div class="tools" role="toolbar" aria-label="Image tools">
+  <div id="main-col">
+    <div class="modes">
+      <div class="seg" role="group" aria-label="What to show"><button id="mO" aria-pressed="true">Original</button><button id="mR" aria-pressed="false">Clean redraw</button><button id="m3" aria-pressed="false">3D sketch</button></div>
+      <label id="pgl" hidden>Page <select id="pg"></select></label>
+    </div>
+    <div class="tools" id="tools" role="toolbar" aria-label="Image tools">
       <div class="seg" role="group" aria-label="Show on drawing">
         <button id="lp" aria-pressed="true">Parts</button><button id="ld" aria-pressed="true">mm</button><button id="lw" aria-pressed="true">Welds</button>
       </div>
@@ -155,8 +174,18 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:14px}
       <div id="empty">Take a photo or choose an image of a drawing to start.</div>
       <div class="zoom"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="zf" aria-label="Fit drawing">Fit</button></div>
     </div>
+    <div id="rd" hidden>
+      <div class="tools"><label><input type="checkbox" id="rdin"> Show inches too</label><label><input type="checkbox" id="rdbig"> Bigger</label></div>
+      <div id="rdv"></div>
+    </div>
+    <div id="d3" hidden>
+      <div class="tools"><button id="r3l" aria-label="Turn left">⟲ Turn</button><button id="r3r" aria-label="Turn right">Turn ⟳</button><label>Pull apart <input id="ex3" type="range" min="0" max="100" value="0"></label><label><input type="checkbox" id="lb3" checked> Part numbers</label></div>
+      <div id="isow"><svg id="iso" role="img" aria-label="3D sketch of the assembly"></svg></div>
+      <p class="note">Rough block model built from the dimensions: plates and gussets only, no holes. Drag to spin it.</p>
+    </div>
     <div class="status">
       <button id="go" class="pri" disabled>Read drawing</button>
+      <button id="gor" disabled title="Rebuild the views as a clean, colour-coded drawing in mm">Redraw clean</button>
       <button id="goz" disabled title="Zoom in on a busy area first, then read just that part in full detail">Read zoomed area</button>
       <span id="busy" class="spin" hidden></span><span id="msg"></span>
     </div>
@@ -271,22 +300,29 @@ iso:'ISO 2553 gives the GAP, not the pitch: this would read z6 n × 50 (100), me
 notes:['All welding to AWS D1.1 (the US structural code; the Australian equivalent is AS/NZS 1554.1).','Break sharp edges 1/16" ≈ 1.5 mm.','Material ASTM A36 unless noted. Nearest Australian grade is usually AS/NZS 3678-250, but check if substitution is allowed.'],
 warnings:['Not to scale: don\u2019t measure off the drawing.']};
 
+const SAMPLE_R={views:[{name:'Elevation (from the front)',note:'Upright stands on the base plate, gusset braces it on the right.',
+shapes:[{part:'1',kind:'rect',x:0,y:0,w:508,h:12.7},{part:'2',kind:'rect',x:223.5,y:12.7,w:12.7,h:368.3},{part:'3',kind:'poly',pts:[[236.2,12.7],[236.2,215.9],[398.1,12.7]]}],
+holes:[],dims:[{x1:0,y1:0,x2:508,y2:0,off:-75,mm:508,orig:'20"'},{x1:236.2,y1:12.7,x2:398.1,y2:12.7,off:-35,mm:161.9,orig:'6 3/8"'},{x1:223.5,y1:12.7,x2:223.5,y2:381,off:253.5,mm:368.3,orig:'14 1/2"'},{x1:508,y1:0,x2:508,y2:12.7,off:-30,mm:12.7,orig:'1/2"'},{x1:0,y1:12.7,x2:223.5,y2:12.7,off:30,mm:223.5,orig:'not dimensioned, scaled'}],
+welds:[{x:223.5,y:12.7,ref:'W1'},{x:236.2,y:150,ref:'W2'}]}],
+model3d:[{part:'1',kind:'box',x:0,y:0,z:0,l:508,w:203.2,h:12.7},{part:'2',kind:'box',x:223.5,y:0,z:12.7,l:12.7,w:203.2,h:368.3},{part:'3',kind:'wedge',x:236.2,y:96.85,z:12.7,l:161.9,w:9.5,h:203.2,taper:'+x'},{part:'3',kind:'wedge',x:61.6,y:96.85,z:12.7,l:161.9,w:9.5,h:203.2,taper:'-x'}],
+assumptions:['Upright position along the base isn\u2019t dimensioned on the drawing; 223.5 mm was scaled off it.']};
+
 /* ---------- state ---------- */
-const S={src:null,blob:null,data:null,a:null,sel:null,tab:'parts',look:'N',inv:false,ct:120,th:160,rot:0,chat:[],sample:false,v:{s:1,x:0,y:0}};
+const S={src:null,blob:null,data:null,a:null,sel:null,tab:'parts',look:'N',inv:false,ct:120,th:160,rot:0,chat:[],sample:false,r:null,mode:'O',lim:null,v:{s:1,x:0,y:0}};
 const view=$('view'),stage=$('stage'),cv=$('cv'),ov=$('ov');
 
-function save(){if(S.sample)return;try{localStorage.setItem(KEY,JSON.stringify({img:S.data,a:S.a,chat:S.chat}))}catch(e){try{localStorage.setItem(KEY,JSON.stringify({a:S.a,chat:S.chat}))}catch(_){}}}
+function save(){if(S.sample)return;try{localStorage.setItem(KEY,JSON.stringify({img:S.data,a:S.a,chat:S.chat,r:S.r}))}catch(e){try{localStorage.setItem(KEY,JSON.stringify({a:S.a,chat:S.chat,r:S.r}))}catch(_){}}}
 function loadSaved(){try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return null}}
 
 function imgFrom(url){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('Could not open that image'));i.src=url})}
 
-async function setImage(img,{keep=false}={}){
-  const max=2400,k=Math.min(1,max/Math.max(img.naturalWidth||img.width,img.naturalHeight||img.height));
+async function setImage(img,{keep=false,max=2400}={}){
+  const k=Math.min(1,max/Math.max(img.naturalWidth||img.width,img.naturalHeight||img.height));
   const c=document.createElement('canvas');c.width=Math.round((img.naturalWidth||img.width)*k);c.height=Math.round((img.naturalHeight||img.height)*k);
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
   S.src=c;await refreshBlob();
-  if(!keep){S.a=null;S.chat=[];S.sel=null}
-  $('empty').hidden=true;$('go').disabled=false;$('goz').disabled=false;
+  if(!keep){S.a=null;S.chat=[];S.sel=null;S.r=null}
+  $('empty').hidden=true;$('go').disabled=false;$('goz').disabled=false;$('gor').disabled=false;
   draw();fit();renderAll();
 }
 async function refreshBlob(){
@@ -312,7 +348,7 @@ function draw(){
 function baseW(){return view.clientWidth}
 function applyT(){const v=S.v;stage.style.width=baseW()+'px';stage.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`;stage.style.setProperty('--s',v.s)}
 function fit(){
-  if(!S.src)return;const W=view.clientWidth,H=view.clientHeight,h=W*S.src.height/S.src.width;
+  if(!S.src||!view.clientWidth)return;const W=view.clientWidth,H=view.clientHeight,h=W*S.src.height/S.src.width;
   const s=Math.min(1,H/h);S.v={s,x:(W-W*s)/2,y:(H-h*s)/2};applyT();
 }
 function zoomAt(f,px,py){const v=S.v,n=Math.max(.2,Math.min(14,v.s*f));v.x=px-(px-v.x)*(n/v.s);v.y=py-(py-v.y)*(n/v.s);v.s=n;applyT()}
@@ -356,7 +392,9 @@ const layer=(id,cls)=>{$(id).onclick=()=>{const on=$(id).getAttribute('aria-pres
 layer('lp','hide-p');layer('ld','hide-d');layer('lw','hide-w');
 
 async function onFile(e){const f=e.target.files?.[0];if(!f)return;e.target.value='';
-  const url=URL.createObjectURL(f);try{const img=await imgFrom(url);S.sample=false;$('samp').hidden=true;await setImage(img);setMsg('Photo loaded. Press Read drawing.');save()}
+  if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){await loadPdf(f);return}
+  $('pgl').hidden=true;setMode('O');
+  const url=URL.createObjectURL(f);try{const img=await imgFrom(url);S.sample=false;$('samp').hidden=true;await setImage(img);setMode('O');setMsg('Photo loaded. Press Read drawing.');save()}
   catch(err){setMsg('Couldn\u2019t open that file. Try a JPG or PNG (on iPhone, set Camera > Formats to Most Compatible).',true)}finally{URL.revokeObjectURL(url)}}
 $('cam').onchange=onFile;$('pick').onchange=onFile;
 view.addEventListener('dragover',e=>e.preventDefault());
@@ -445,21 +483,13 @@ Rules:
 
 async function analyze(zoomed){
   if(!sample||!S.src)return;
-  let blob=S.blob,reg=[0,0,1000,1000];
-  if(zoomed){
-    const W=view.clientWidth,H=view.clientHeight,bw=W,bh=W*S.src.height/S.src.width,v=S.v;
-    let x0=(-v.x)/v.s/bw,y0=(-v.y)/v.s/bh,x1=(W-v.x)/v.s/bw,y1=(H-v.y)/v.s/bh;
-    x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(1,x1);y1=Math.min(1,y1);
-    if(x1-x0>.92&&y1-y0>.92){setMsg('Zoom in on one area first, then use Read zoomed area.');return}
-    const c=document.createElement('canvas'),sx=x0*S.src.width,sy=y0*S.src.height,sw=(x1-x0)*S.src.width,sh=(y1-y0)*S.src.height;
-    c.width=Math.round(sw);c.height=Math.round(sh);c.getContext('2d').drawImage(S.src,sx,sy,sw,sh,0,0,c.width,c.height);
-    blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));reg=[x0*1000,y0*1000,(x1-x0)*1000,(y1-y0)*1000];
-  }
+  const rg=regionCanvas(zoomed);if(!rg){setMsg('Zoom in on one area first, then use Read zoomed area.');return}
+  const {reg}=rg,{imgs,note}=await tiles(rg.c);
   $('go').disabled=$('goz').disabled=true;$('busy').hidden=false;
   const t0=Date.now(),tick=setInterval(()=>setMsg(`Reading ${zoomed?'zoomed area':'drawing'}… ${Math.round((Date.now()-t0)/1000)} s (usually 30–90 s)`),1000);
   setMsg('Reading…');
   try{
-    const r=await sample.json((zoomed?'This image is a zoomed-in crop of a larger drawing. Read only what is in it.\n':'')+PROMPT,{images:[blob],modelTier:'complex'});
+    const r=await sample.json((zoomed?'These images are a zoomed-in area of a larger drawing. Read only what is in it.\n':'')+note+PROMPT,{images:imgs,modelTier:'complex'});
     if(!r||typeof r!=='object')throw{code:'invalid_json'};
     for(const k of['parts','dimensions','welds','notes','warnings'])if(!Array.isArray(r[k]))r[k]=[];
     const map=b=>{const c=clampBox(b);return c?[reg[0]+c[0]*reg[2]/1000,reg[1]+c[1]*reg[3]/1000,c[2]*reg[2]/1000,c[3]*reg[3]/1000]:null};
@@ -471,7 +501,7 @@ async function analyze(zoomed){
     S.tab=r.welds.length&&!r.parts.length?'welds':'parts';
     renderAll();save();setMsg(`Done: ${r.parts.length} parts, ${r.dimensions.length} sizes, ${r.welds.length} welds${zoomed?' added from the zoomed area':''}.`);
   }catch(e){setMsg(ERR[e?.code]||'Something went wrong reading that. Try again, or try a sharper photo.',true)}
-  finally{clearInterval(tick);$('busy').hidden=true;$('go').disabled=$('goz').disabled=!S.src}
+  finally{clearInterval(tick);$('busy').hidden=true;$('go').disabled=$('goz').disabled=$('gor').disabled=!S.src}
 }
 $('go').onclick=()=>analyze(false);$('goz').onclick=()=>analyze(true);
 
@@ -566,17 +596,225 @@ $('same').innerHTML=`<svg viewBox="0 0 320 250" aria-label="The same weld drawn 
 <p class="note">ISO puts the symbol on the solid line for arrow side (here the dashed line is under it, so the symbol sits on top), uses z for leg, and gives the 100 mm gap instead of 150 mm centres.</p>`;
 $('proc').innerHTML=[['MIG/MAG (solid wire)','GMAW','135 (MAG) / 131 (MIG)'],['Flux-cored','FCAW','136 / 114 (self-shielded)'],['Stick','SMAW','111'],['TIG','GTAW','141'],['Sub-arc','SAW','121'],['Oxy-fuel','OFW','311']].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
 
+/* ---------- PDF ---------- */
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let pdfDoc=null,pdfLib=null;
+const addScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error('load'));document.head.append(e)});
+async function getPdfLib(){
+  if(pdfLib)return pdfLib;
+  await addScript(PDFJS+'pdf.worker.min.js');await addScript(PDFJS+'pdf.min.js');
+  pdfLib=window.pdfjsLib;return pdfLib;
+}
+function trimWhite(c){
+  const k=Math.min(1,800/Math.max(c.width,c.height)),t=document.createElement('canvas');t.width=Math.max(1,Math.round(c.width*k));t.height=Math.max(1,Math.round(c.height*k));
+  const x=t.getContext('2d');x.drawImage(c,0,0,t.width,t.height);const d=x.getImageData(0,0,t.width,t.height).data;
+  let x0=t.width,y0=t.height,x1=-1,y1=-1;
+  for(let y=0;y<t.height;y++)for(let i=0;i<t.width;i++){const p=(y*t.width+i)*4;if(d[p]+d[p+1]+d[p+2]<600){if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y}}
+  if(x1<0)return c;
+  const pad=6;x0=Math.max(0,x0-pad)/k;y0=Math.max(0,y0-pad)/k;x1=Math.min(t.width,x1+pad)/k;y1=Math.min(t.height,y1+pad)/k;
+  if((x1-x0)*(y1-y0)>.92*c.width*c.height)return c;
+  const o=document.createElement('canvas');o.width=Math.round(x1-x0);o.height=Math.round(y1-y0);o.getContext('2d').drawImage(c,x0,y0,o.width,o.height,0,0,o.width,o.height);return o;
+}
+async function showPdfPage(n){
+  setMsg(`Drawing PDF page ${n}…`);$('busy').hidden=false;
+  try{
+    const page=await pdfDoc.getPage(n),v1=page.getViewport({scale:1}),sc=Math.min(8,4800/Math.max(v1.width,v1.height)),vp=page.getViewport({scale:sc});
+    const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+    await page.render({canvasContext:x,viewport:vp}).promise;
+    S.sample=false;$('samp').hidden=true;setMode('O');await setImage(trimWhite(c),{max:4800});S.r=null;
+    setMsg('PDF loaded at full sharpness. Zoom in as far as you like, then press Read drawing.');save();
+  }catch(e){setMsg('Couldn\u2019t draw that PDF page.',true)}finally{$('busy').hidden=true}
+}
+async function loadPdf(f){
+  setMsg('Opening PDF…');
+  try{const lib=await getPdfLib();pdfDoc=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false}).promise}
+  catch(e){setMsg('Couldn\u2019t open that PDF here. Take a screenshot of it and load that instead.',true);return}
+  $('pg').innerHTML=Array.from({length:pdfDoc.numPages},(_,i)=>`<option value="${i+1}">${i+1} of ${pdfDoc.numPages}</option>`).join('');
+  $('pgl').hidden=pdfDoc.numPages<2;await showPdfPage(1);
+}
+$('pg').onchange=e=>showPdfPage(+e.target.value);
+
+/* ---------- close-up tiles for Claude ---------- */
+const toJpeg=(c,max)=>{const k=Math.min(1,max/Math.max(c.width,c.height)),t=document.createElement('canvas');t.width=Math.round(c.width*k);t.height=Math.round(c.height*k);const x=t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,t.width,t.height);x.drawImage(c,0,0,t.width,t.height);return new Promise(r=>t.toBlob(r,'image/jpeg',.9))};
+async function tiles(c){
+  const n=S.lim?.images?.maxCount||1,big=Math.max(c.width,c.height),imgs=[await toJpeg(c,2000)];
+  const g=n>=10&&big>3000?3:n>=5&&big>1600?2:1;if(g===1)return{imgs,note:''};
+  const ov=.08,tw=c.width/g,th=c.height/g;
+  for(let r=0;r<g;r++)for(let q=0;q<g;q++){
+    const x0=Math.max(0,(q-ov)*tw),y0=Math.max(0,(r-ov)*th),x1=Math.min(c.width,(q+1+ov)*tw),y1=Math.min(c.height,(r+1+ov)*th);
+    const t=document.createElement('canvas');t.width=Math.round(x1-x0);t.height=Math.round(y1-y0);t.getContext('2d').drawImage(c,x0,y0,t.width,t.height,0,0,t.width,t.height);
+    imgs.push(await toJpeg(t,1800));
+  }
+  return{imgs,note:`Image 1 is the whole sheet. Images 2 to ${g*g+1} are a ${g} by ${g} grid of overlapping close-ups of it, in reading order (left to right, then top to bottom), so you can read small text. Any box coordinates refer to image 1.\n`};
+}
+function regionCanvas(zoomed){
+  if(!zoomed)return{c:S.src,reg:[0,0,1000,1000]};
+  const W=view.clientWidth,H=view.clientHeight,bw=W,bh=W*S.src.height/S.src.width,v=S.v;
+  let x0=Math.max(0,(-v.x)/v.s/bw),y0=Math.max(0,(-v.y)/v.s/bh),x1=Math.min(1,(W-v.x)/v.s/bw),y1=Math.min(1,(H-v.y)/v.s/bh);
+  if(x1-x0>.92&&y1-y0>.92)return null;
+  const c=document.createElement('canvas'),sx=x0*S.src.width,sy=y0*S.src.height,sw=(x1-x0)*S.src.width,sh=(y1-y0)*S.src.height;
+  c.width=Math.round(sw);c.height=Math.round(sh);c.getContext('2d').drawImage(S.src,sx,sy,sw,sh,0,0,c.width,c.height);
+  return{c,reg:[x0*1000,y0*1000,(x1-x0)*1000,(y1-y0)*1000]};
+}
+
+/* ---------- clean redraw ---------- */
+const RPROMPT=`You are a senior draftsman. Redraw the fabrication drawing in the attached image(s) as clean, simple geometry so a boilermaker can read it easily. Work from the WRITTEN dimensions (do not measure the picture) and convert everything to millimetres (1" = 25.4 mm).
+Reply with ONLY one JSON object:
+{"views":[{"name":"e.g. Plan view (looking down)","note":"one short line on what this view shows",
+"shapes":[{"part":"mark","kind":"rect","x":0,"y":0,"w":0,"h":0,"hidden":false}, {"part":"mark","kind":"poly","pts":[[0,0],[0,0],[0,0]]}, {"part":"mark","kind":"circle","cx":0,"cy":0,"r":0}, {"kind":"centre","x1":0,"y1":0,"x2":0,"y2":0}],
+"holes":[{"x":0,"y":0,"d":0,"label":"short callout, e.g. 1/2-13 UNC tap thru"}],
+"dims":[{"x1":0,"y1":0,"x2":0,"y2":0,"off":0,"mm":0,"orig":"as written"}],
+"welds":[{"x":0,"y":0,"ref":"W1"}]}],
+"model3d":[{"part":"mark","kind":"box","x":0,"y":0,"z":0,"l":0,"w":0,"h":0}, {"part":"mark","kind":"wedge","x":0,"y":0,"z":0,"l":0,"w":0,"h":0,"taper":"+x"}],
+"assumptions":["anything you had to guess or could not read"]}
+Rules:
+- Each view has its own coordinates in mm: origin at the bottom-left of that view, x to the right, y UP.
+- Draw every part seen in the view as a rect or poly of its true outline, tagged with its part mark (balloon / BOM number). hidden:true for parts drawn dashed. Use "centre" for centre lines.
+- dims: from point 1 to point 2 is the measured distance. off = perpendicular distance in mm from the measured points to the dimension line; positive = to the LEFT of the direction 1→2 (a left-to-right dim with positive off sits above, negative below; a bottom-to-top dim with positive off sits to the left). Put dims outside the parts, about 20-40 mm out, stacked further out when they would overlap. Keep the dims needed to build it (overall sizes, part positions, hole positions); drop repeats.
+- holes: one per hole, d = hole or thread size in mm. Keep thread callouts as written (never swap UNC for metric).
+- welds: a point on the joint; ref matches the weld list order below (W1, W2…), add more if needed.
+- model3d: the whole assembly as simple solids in mm, x = length, y = depth (front to back), z = up, x/y/z = the minimum corner. Use wedge for gussets and triangular plates; taper = the direction it gets lower toward (its tall edge is on the opposite side). Every quantity counts: two gussets = two solids. Leave model3d empty if the views don't give enough.
+- At most 4 views. Leave out the title block, revision table, BOM and notes. Never invent dimensions: leave out anything unreadable and list it in assumptions.
+Reading of this drawing so far, for part marks and weld order:
+`;
+async function redraw(){
+  if(!sample||!S.src)return;
+  $('gor').disabled=$('go').disabled=$('goz').disabled=true;$('busy').hidden=false;
+  const t0=Date.now(),tick=setInterval(()=>setMsg(`Redrawing… ${Math.round((Date.now()-t0)/1000)} s (can take 1–3 min)`),1000);
+  try{
+    const {imgs,note}=await tiles(S.src);
+    const a=S.a||{},ctx=JSON.stringify({parts:(a.parts||[]).map(p=>({mark:p.mark,name:p.name,qty:p.qty,size:p.size})),welds:(a.welds||[]).map((w,i)=>({ref:'W'+(i+1),name:w.name,symbol:w.symbol,size:w.size}))});
+    const r=await sample.json(note+RPROMPT+ctx,{images:imgs,modelTier:'complex'});
+    if(!r||!Array.isArray(r.views)||!r.views.length)throw{code:'invalid_json'};
+    S.r=r;S.sample=false;$('samp').hidden=true;save();setMode('R');setMsg('Redraw done. Check key sizes against the original before cutting.');
+  }catch(e){setMsg(ERR[e?.code]||'The redraw didn\u2019t work that time. Try again, or read the drawing first.',true)}
+  finally{clearInterval(tick);$('busy').hidden=true;$('gor').disabled=$('go').disabled=$('goz').disabled=!S.src}
+}
+$('gor').onclick=redraw;
+
+const num=v=>isFinite(+v)?+v:0;
+function partColour(m){const ps=(S.a?.parts)||[];let i=ps.findIndex(p=>String(p.mark)===String(m));if(i<0){i=0;for(const ch of String(m))i=(i*31+ch.charCodeAt(0))>>>0}return PAL[i%PAL.length]}
+function partInfo(m){return ((S.a?.parts)||[]).find(p=>String(p.mark)===String(m))}
+const fmt=v=>{v=num(v);return Math.abs(v-Math.round(v))<.05?String(Math.round(v)):v.toFixed(1)};
+function viewSVG(v,W,inch){
+  const sh=Array.isArray(v.shapes)?v.shapes:[],ho=Array.isArray(v.holes)?v.holes:[],di=Array.isArray(v.dims)?v.dims:[],we=Array.isArray(v.welds)?v.welds:[];
+  const P=[];const add=(x,y)=>{x=num(x);y=num(y);P.push([x,y])};
+  const ptsOf=s=>s.kind==='rect'?[[num(s.x),num(s.y)],[num(s.x)+num(s.w),num(s.y)],[num(s.x)+num(s.w),num(s.y)+num(s.h)],[num(s.x),num(s.y)+num(s.h)]]:s.kind==='poly'&&Array.isArray(s.pts)?s.pts.filter(p=>Array.isArray(p)).map(p=>[num(p[0]),num(p[1])]):[];
+  for(const s of sh){ptsOf(s).forEach(p=>add(...p));if(s.kind==='circle'){add(num(s.cx)-num(s.r),num(s.cy)-num(s.r));add(num(s.cx)+num(s.r),num(s.cy)+num(s.r))}if(s.kind==='centre'){add(s.x1,s.y1);add(s.x2,s.y2)}}
+  for(const h of ho){add(num(h.x)-num(h.d)/2,num(h.y)-num(h.d)/2);add(num(h.x)+num(h.d)/2,num(h.y)+num(h.d)/2)}
+  const D=di.map(d=>{const x1=num(d.x1),y1=num(d.y1),x2=num(d.x2),y2=num(d.y2),L=Math.hypot(x2-x1,y2-y1)||1,dx=(x2-x1)/L,dy=(y2-y1)/L,nx=-dy,ny=dx,o=num(d.off);add(x1,y1);add(x2,y2);add(x1+nx*o,y1+ny*o);add(x2+nx*o,y2+ny*o);return{x1,y1,x2,y2,L,dx,dy,nx,ny,o,d}});
+  for(const w of we)add(w.x,w.y);
+  if(!P.length)return'';
+  let mnx=Math.min(...P.map(p=>p[0])),mxx=Math.max(...P.map(p=>p[0])),mny=Math.min(...P.map(p=>p[1])),mxy=Math.max(...P.map(p=>p[1]));
+  const span=Math.max(mxx-mnx,mxy-mny,1),pad=span*.07;
+  const Hmax=Math.max(260,window.innerHeight*.7);let s=Math.min((W-100)/(mxx-mnx+2*pad),Hmax/(mxy-mny+2*pad));
+  const pw=(mxx-mnx+2*pad)*s,ph=(mxy-mny+2*pad)*s;mnx-=pad;mny-=pad;mxx+=pad;mxy+=pad;
+  const pad2=40/s;mnx-=pad2;mxx+=pad2;mny-=pad2;mxy+=pad2;
+  const f=13/s,Y=y=>-y,ns='vector-effect="non-scaling-stroke"';
+  let out='',lab='';const seen=new Set();
+  for(const s of sh){
+    if(s.kind==='centre'){out+=`<line x1="${num(s.x1)}" y1="${Y(num(s.y1))}" x2="${num(s.x2)}" y2="${Y(num(s.y2))}" stroke="#8a9096" stroke-width="1" stroke-dasharray="14 4 3 4" ${ns}/>`;continue}
+    const c=partColour(s.part),hid=!!s.hidden;let el='';
+    if(s.kind==='circle')el=`<circle cx="${num(s.cx)}" cy="${Y(num(s.cy))}" r="${Math.abs(num(s.r))}"`;
+    else{const pp=ptsOf(s);if(pp.length<2)continue;el=`<polygon points="${pp.map(p=>p[0]+','+Y(p[1])).join(' ')}"`}
+    out+=`${el} fill="${hid?'none':c}" fill-opacity=".2" stroke="${c}" stroke-width="${hid?1.6:2.6}" ${hid?'stroke-dasharray="7 5"':''} stroke-linejoin="round" ${ns}/>`;
+    if(s.part!=null&&s.part!==''&&!seen.has(String(s.part))&&!hid){seen.add(String(s.part));
+      const pp=s.kind==='circle'?[[num(s.cx),num(s.cy)]]:ptsOf(s),cx=pp.reduce((a,p)=>a+p[0],0)/pp.length,cy=pp.reduce((a,p)=>a+p[1],0)/pp.length,m=String(s.part),r=f*(m.length>2?1.35:1.05);
+      lab+=`<circle cx="${cx}" cy="${Y(cy)}" r="${r}" fill="${c}" stroke="#fff" stroke-width="2" ${ns}/><text x="${cx}" y="${Y(cy)}" font-size="${f}" fill="#fff" stroke="none" font-weight="700" text-anchor="middle" dominant-baseline="central">${esc(m)}</text>`}
+  }
+  const hl=new Set();
+  for(const h of ho){const x=num(h.x),y=Y(num(h.y)),r=Math.max(num(h.d)/2,2/s);
+    out+=`<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="#16181a" stroke-width="1.6" ${ns}/><path d="M${x-r*1.6} ${y}H${x+r*1.6}M${x} ${y-r*1.6}V${y+r*1.6}" stroke="#16181a" stroke-width=".8" ${ns}/>`;
+    if(h.label&&!hl.has(h.label)){hl.add(h.label);lab+=`<text x="${x+r*1.8}" y="${y-r*1.8}" font-size="${f*.85}" fill="#16181a" class="ht">${esc(h.label)}</text>`}}
+  for(const q of D){
+    const {x1,y1,x2,y2,dx,dy,nx,ny,o,d}=q,sg=o>=0?1:-1,gap=3/s,ext=6/s,a=9/s;
+    const ax=x1+nx*o,ay=y1+ny*o,bx=x2+nx*o,by=y2+ny*o;
+    out+=`<path d="M${x1+nx*gap*sg} ${Y(y1+ny*gap*sg)}L${ax+nx*ext*sg} ${Y(ay+ny*ext*sg)}M${x2+nx*gap*sg} ${Y(y2+ny*gap*sg)}L${bx+nx*ext*sg} ${Y(by+ny*ext*sg)}" stroke="#9aa0a6" stroke-width="1" fill="none" ${ns}/>`;
+    out+=`<line x1="${ax}" y1="${Y(ay)}" x2="${bx}" y2="${Y(by)}" stroke="#ff5a1f" stroke-width="1.4" ${ns}/>`;
+    out+=`<polygon points="${ax},${Y(ay)} ${ax+dx*a+nx*a*.32},${Y(ay+dy*a+ny*a*.32)} ${ax+dx*a-nx*a*.32},${Y(ay+dy*a-ny*a*.32)}" fill="#ff5a1f"/><polygon points="${bx},${Y(by)} ${bx-dx*a+nx*a*.32},${Y(by-dy*a+ny*a*.32)} ${bx-dx*a-nx*a*.32},${Y(by-dy*a-ny*a*.32)}" fill="#ff5a1f"/>`;
+    let ang=Math.atan2(-dy,dx)*180/Math.PI;if(ang>90.5)ang-=180;if(ang<-90.5)ang+=180;
+    const mx=(ax+bx)/2+nx*f*.75*sg,my=(ay+by)/2+ny*f*.75*sg,txt=fmt(d.mm??q.L)+(inch&&d.orig?`  (${d.orig})`:'');
+    lab+=`<text x="${mx}" y="${Y(my)}" font-size="${f*1.12}" font-weight="700" fill="#16181a" text-anchor="middle" dominant-baseline="central" transform="rotate(${ang} ${mx} ${Y(my)})">${esc(txt)}</text>`;
+  }
+  for(const w of we){const x=num(w.x),y=Y(num(w.y)),t=esc(w.ref||'W'),tw=f*(String(w.ref||'W').length*.62+.9),dx=f*1.2,dy=-f*1.4;
+    lab+=`<line x1="${x}" y1="${y}" x2="${x+dx}" y2="${y+dy}" stroke="#d6336c" stroke-width="1.6" ${ns}/><circle cx="${x}" cy="${y}" r="${f*.28}" fill="#d6336c"/><rect x="${x+dx}" y="${y+dy-f*.75}" width="${tw}" height="${f*1.5}" rx="${f*.35}" fill="#d6336c"/><text x="${x+dx+tw/2}" y="${y+dy}" font-size="${f}" fill="#fff" stroke="none" font-weight="700" text-anchor="middle" dominant-baseline="central">${t}</text>`}
+  return `<svg width="${pw+80}" height="${ph+80}" viewBox="${mnx} ${-mxy} ${mxx-mnx} ${mxy-mny}" font-family="Barlow,Arial,sans-serif" style="paint-order:stroke" ><g>${out}</g><g stroke="#fff" stroke-width="${3/s}" stroke-linejoin="round" style="paint-order:stroke fill">${lab}</g></svg>`;
+}
+function renderRedraw(){
+  const r=S.r,el=$('rdv');
+  if(!r){el.innerHTML=`<div class="rdempty"><p>No clean redraw yet.</p><p>${S.a?'':'Read the drawing first so parts and welds are numbered, then '}press <b>Redraw clean</b> below. It takes a minute or two.</p></div>`;return}
+  const W=Math.max(300,(el.clientWidth||view.clientWidth||600))*($('rdbig').checked?2:1),inch=$('rdin').checked;
+  el.innerHTML=r.views.map(v=>{
+    const marks=[...new Set((v.shapes||[]).filter(s=>s&&s.part!=null&&s.kind!=='centre').map(s=>String(s.part)))];
+    return `<div class="vw"><header><h3>${esc(v.name||'View')}</h3>${v.note?`<p>${esc(v.note)}</p>`:''}</header><div class="sv">${viewSVG(v,W,inch)}</div>
+    ${marks.length?`<div class="lg">${marks.map(m=>{const p=partInfo(m);return `<span style="--c:${partColour(m)}"><i></i><b>${esc(m)}</b> ${esc(p?.name||'')}${p?.size?' · '+esc(p.size):''}</span>`}).join('')}</div>`:''}</div>`}).join('')+
+    (Array.isArray(r.assumptions)&&r.assumptions.length?`<div><b>Guessed or unreadable</b><ul class="asm">${r.assumptions.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'');
+}
+$('rdin').onchange=renderRedraw;$('rdbig').onchange=renderRedraw;
+
+/* ---------- 3D sketch ---------- */
+const T3={th:-.7,ex:0};
+function solids(){
+  return ((S.r?.model3d)||[]).filter(b=>b&&typeof b==='object').map(b=>{
+    const x0=num(b.x),y0=num(b.y),z0=num(b.z),l=Math.abs(num(b.l)),w=Math.abs(num(b.w)),h=Math.abs(num(b.h)),x1=x0+l,y1=y0+w,z1=z0+h;
+    let V,F;
+    if(b.kind==='wedge'){
+      const tp=String(b.taper||'+x'),m=(s,t,z)=>tp==='-x'?[x1-s*l,y0+t*w,z]:tp==='+y'?[x0+t*l,y0+s*w,z]:tp==='-y'?[x0+t*l,y1-s*w,z]:[x0+s*l,y0+t*w,z];
+      V=[m(0,0,z0),m(1,0,z0),m(1,1,z0),m(0,1,z0),m(0,0,z1),m(0,1,z1)];F=[[0,1,2,3],[0,3,5,4],[1,2,5,4],[0,1,4],[3,2,5]];
+    }else{V=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];F=[[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]}
+    const c=V.reduce((a,p)=>[a[0]+p[0]/V.length,a[1]+p[1]/V.length,a[2]+p[2]/V.length],[0,0,0]);
+    return{part:b.part,V,F,c};
+  });
+}
+function draw3d(){
+  const svg=$('iso'),B=solids();
+  if(!B.length){svg.innerHTML=`<text x="50%" y="50%" text-anchor="middle" fill="#5b6168" font-size="16" font-family="Barlow,sans-serif">${S.r?'No 3D model in this redraw.':'Press Redraw clean first.'}</text>`;svg.removeAttribute('viewBox');return}
+  const all=B.flatMap(b=>b.V),C=[0,1,2].map(i=>all.reduce((a,p)=>a+p[i],0)/all.length),span=Math.max(...[0,1,2].map(i=>Math.max(...all.map(p=>p[i]))-Math.min(...all.map(p=>p[i]))))||1;
+  const ex=T3.ex*2.4,ct=Math.cos(T3.th),st=Math.sin(T3.th),ph=.55,cp=Math.cos(ph),sp=Math.sin(ph),L=[-.4,-.6,.7];
+  const proj=p=>{const x=p[0]-C[0],y=p[1]-C[1],z=p[2]-C[2],xr=x*ct-y*st,yr=x*st+y*ct;return[xr,-(z*cp+yr*sp),yr*cp-z*sp]};
+  const faces=[],labs=[];
+  for(const b of B){
+    const off=[0,1,2].map(i=>(b.c[i]-C[i])*ex),V=b.V.map(p=>[p[0]+off[0],p[1]+off[1],p[2]+off[2]]),cc=[b.c[0]+off[0],b.c[1]+off[1],b.c[2]+off[2]],col=partColour(b.part);
+    for(const f of b.F){
+      const P=f.map(i=>V[i]),u=[0,1,2].map(i=>P[1][i]-P[0][i]),v=[0,1,2].map(i=>P[2][i]-P[0][i]);
+      let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];const nl=Math.hypot(...n)||1;n=n.map(q=>q/nl);
+      const fc=[0,1,2].map(i=>P.reduce((a,p)=>a+p[i],0)/P.length);if((fc[0]-cc[0])*n[0]+(fc[1]-cc[1])*n[1]+(fc[2]-cc[2])*n[2]<0)n=n.map(q=>-q);
+      const nr=[n[0]*ct-n[1]*st,n[0]*st+n[1]*ct,n[2]];if(nr[1]*cp-nr[2]*sp>.0001)continue;
+      const sh=.62+.38*Math.max(0,(n[0]*L[0]+n[1]*L[1]+n[2]*L[2])/Math.hypot(...L)),Q=P.map(proj);
+      faces.push({d:proj(cc)[2]*1e3+Q.reduce((a,q)=>a+q[2],0)/Q.length*1e-3,Q,col,sh});
+    }
+    const t=proj([cc[0],cc[1],Math.max(...V.map(p=>p[2]))]);labs.push({t,m:b.part,col});
+  }
+  faces.sort((a,b)=>b.d-a.d);
+  const xs=faces.flatMap(f=>f.Q.map(q=>q[0])),ys=faces.flatMap(f=>f.Q.map(q=>q[1])),mnx=Math.min(...xs),mny=Math.min(...ys),w=Math.max(...xs)-mnx,h=Math.max(...ys)-mny,pd=Math.max(w,h)*.08;
+  svg.setAttribute('viewBox',`${mnx-pd} ${mny-pd} ${w+2*pd} ${h+2*pd}`);
+  const f=Math.max(w,h)/38,seen=new Set();
+  svg.innerHTML=faces.map(F=>`<polygon points="${F.Q.map(q=>q[0]+','+q[1]).join(' ')}" fill="${F.col}" style="filter:brightness(${F.sh.toFixed(2)})" stroke="#16181a" stroke-width="1" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('')+
+    ($('lb3').checked?labs.filter(l=>l.m!=null&&!seen.has(String(l.m))&&seen.add(String(l.m))).map(l=>`<circle cx="${l.t[0]}" cy="${l.t[1]-f*1.6}" r="${f}" fill="#fff" stroke="${l.col}" stroke-width="2.5" vector-effect="non-scaling-stroke"/><text x="${l.t[0]}" y="${l.t[1]-f*1.6}" font-size="${f*1.1}" text-anchor="middle" dominant-baseline="central" font-weight="700" font-family="Barlow,sans-serif" fill="#16181a">${esc(l.m)}</text>`).join(''):'');
+}
+$('r3l').onclick=()=>{T3.th-=Math.PI/8;draw3d()};$('r3r').onclick=()=>{T3.th+=Math.PI/8;draw3d()};
+$('ex3').oninput=e=>{T3.ex=+e.target.value/100;draw3d()};$('lb3').onchange=draw3d;
+{let px=null;const w=$('isow');w.addEventListener('pointerdown',e=>{px=e.clientX;w.setPointerCapture(e.pointerId)});w.addEventListener('pointermove',e=>{if(px==null)return;T3.th+=(e.clientX-px)*.01;px=e.clientX;draw3d()});const end=()=>{px=null};w.addEventListener('pointerup',end);w.addEventListener('pointercancel',end)}
+
+/* ---------- modes ---------- */
+function setMode(m){S.mode=m;for(const k of['O','R','3'])$('m'+k).setAttribute('aria-pressed',m===k);
+  view.hidden=m!=='O';$('tools').hidden=m!=='O';$('rd').hidden=m!=='R';$('d3').hidden=m!=='3';
+  if(m==='O'){if(!isFinite(S.v.s)||!isFinite(S.v.x))fit();else applyT()}if(m==='R')renderRedraw();if(m==='3')draw3d()}
+$('mO').onclick=()=>setMode('O');$('mR').onclick=()=>setMode('R');$('m3').onclick=()=>setMode('3');
+const roRd=new ResizeObserver(()=>{if(S.mode==='R'&&S.r)renderRedraw()});roRd.observe($('main-col'));
+
 /* ---------- boot ---------- */
 (async()=>{
   const sv=loadSaved();
-  if(sv?.img){try{const img=await imgFrom(sv.img);await setImage(img);S.a=sv.a||null;S.chat=sv.chat||[];$('samp').hidden=true;renderAll()}catch(e){}}
-  else{try{const img=await imgFrom('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(SAMPLE_SVG));await setImage(img);S.sample=true;S.a=JSON.parse(JSON.stringify(SAMPLE_A));S.tab='welds';renderAll()}catch(e){}}
+  if(sv?.img){try{const img=await imgFrom(sv.img);await setImage(img);S.a=sv.a||null;S.chat=sv.chat||[];S.r=sv.r||null;$('samp').hidden=true;renderAll()}catch(e){}}
+  else{try{const img=await imgFrom('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(SAMPLE_SVG));await setImage(img);S.sample=true;S.a=JSON.parse(JSON.stringify(SAMPLE_A));S.r=JSON.parse(JSON.stringify(SAMPLE_R));S.tab='welds';renderAll()}catch(e){}}
 })();
 (async()=>{
   try{sample=await window.claude?.use?.('sample')}catch(e){sample=null}
-  const lim=sample?await sample.limits().catch(()=>null):null;
+  const lim=sample?await sample.limits().catch(()=>null):null;S.lim=lim;
   if(!sample)$('qb').disabled=true;
-  if(!lim?.images){$('go').hidden=$('goz').hidden=true;setMsg('Reading photos with Claude isn\u2019t available in this view. The image tools, converter and weld guide still work.')}
+  if(!lim?.images){$('go').hidden=$('goz').hidden=$('gor').hidden=true;setMsg('Reading photos with Claude isn\u2019t available in this view. The image tools, converter and weld guide still work.')}
 })();
 }
 </script>
